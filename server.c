@@ -10,98 +10,152 @@
 #define MSG_LEN 1024
 #define MAX_CLIENTS 100
 
+typedef struct client_s {
+	int fd;
+	struct sockaddr_in addr;
+	struct client_s *next;
+} client_t;
+
+client_t *clients = NULL;
+
+void add_client(int fd, struct sockaddr_in *addr) {
+	client_t *c = malloc(sizeof(client_t));
+	c->fd = fd;
+	c->addr = *addr;
+	c->next = clients;
+	clients = c;
+}
+
+void remove_client(int fd) {
+	client_t **p = &clients;
+	while(*p) {
+		if ((*p)->fd == fd) {
+			client_t *tmp = *p;
+			*p = (*p)->next;
+			close(tmp->fd);
+			free(tmp);
+
+			return; 
+		}
+		p = &((*p)->next);
+	}
+}
+
+client_t *find_client(int fd) {
+	client_t *c = clients;
+
+	while(c) {
+		if (c->fd == fd) return c;
+		c = c->next;
+	}
+
+	return NULL;
+}
 
 int main(int argc , char *argv[])
 {
-	int socket_desc, client_sock;
-	struct sockaddr_in server, client;
-	socklen_t c;
-	char buff[MSG_LEN];
-	int n;
-
 	if (argc != 2) {
 		fprintf(stderr, "Usage %s <server_port>\n", argv[0]);
-		return 1;
+		exit(1);
 	}
 
 	int server_port = atoi(argv[1]);
+	int server_fd = socket(AF_INET, SOCK_STREAM, 0);
 
-	//Create socket
-	socket_desc = socket(AF_INET, SOCK_STREAM, 0);
-	if (socket_desc == -1)
-	{
-		printf("Could not create socket");
+	if(server_fd < 0) {
+		perror("socket");
+		exit(1);
 	}
-	puts("Socket created");
-	
 
-	//Prepare the sockaddr_in structure
+	struct sockaddr_in server;
 	memset(&server, 0, sizeof(server));
 	server.sin_family = AF_INET;
 	server.sin_addr.s_addr = htonl(INADDR_ANY);
 	server.sin_port = htons(server_port);
-	
-	//Bind//////////////////////////////////////////////////////////////////////////////
-	if( bind(socket_desc,(struct sockaddr *)&server , sizeof(server)) < 0)
-	{
-		//print the error message
-		perror("bind failed. Error");
-		close(socket_desc);
-		return 1;
-	}
-	puts("bind done");
-	
-	//Listen//////////////////////////////////////////////////////////////////////////////
-	if (listen(socket_desc, 3) < 0) {
-		perror("Listen failed");
-		close(socket_desc);
-		return 1;
-	}
-	
-	//Accept  connection //////////////////////////////////////////////////////////////////////////////
-	puts("Waiting for incoming connections...");
 
-	c = sizeof(struct sockaddr_in);
-	
-	while (1) 
-	{
-		client_sock = accept(socket_desc, (struct sockaddr *)&client, &c);
-		if (client_sock < 0) {
-			perror("Accept failed");
-			break;
+	if(bind(server_fd, (struct sockaddr *)&server, sizeof(server)) < 0) {
+		perror("bind");
+		exit(1);
+	}
+
+	if (listen(server_fd, 10) < 0) {
+        perror("listen"); 
+		exit(1);
+    }
+
+	printf("Server running on port %d\n", server_port);
+
+	while(1) {
+		struct pollfd fds[MAX_CLIENTS + 1];
+		int nfds = 0;
+		fds[nfds].fd = server_fd;
+		fds[nfds].events = POLLIN;
+		nfds++;
+
+		//let's add clients
+		client_t *c = clients;
+		while(c) {
+			fds[nfds].fd = c->fd;
+			fds[nfds].events = POLLIN;
+			nfds++;
+			c = c->next;
+		}
+		// let's wait for activity
+
+		int activity = poll(fds, nfds, -1);
+		if(activity < 0) {
+			perror("poll");
+			continue;
 		}
 
-		printf("Client connected: %s:%d\n", 
-			inet_ntoa(client.sin_addr),
-			ntohs(client.sin_port));
+		// is there a new connexion ?
+		if (fds[0].revents & POLLIN) {
+			struct sockaddr_in cli_addr; // new client address;
+			socklen_t cli_len = sizeof(cli_addr);
+			int new_fd = accept(server_fd, (struct sockaddr *)&cli_addr, &cli_len);
 
-		while(1) {
-			n = recv(client_sock, buff, MSG_LEN - 1, 0);
-			if(n <= 0) {
-				if (n < 0) perror("recv failed");
-				else printf("Client disconnected.\n");
-				break;
-			}
-
-			buff[n] = '\0';
-
-			if(strncmp(buff, "/quit", 5) == 0) {
-				printf("Client requested quit.\n");
-				break;
-			}
-
-			if(send(client_sock, buff, n, 0) < 0) {
-				perror("Send failed");
-				break;
+			if(new_fd > 0) {
+				printf("New client %s:%d\n",
+					inet_ntoa(cli_addr.sin_addr), 
+					ntohs(cli_addr.sin_port));
+				
+				add_client(new_fd, &cli_addr);
 			}
 		}
 
-		close(client_sock);
+		// clients messages
+		for(int i = 1; i<nfds; i++) {
+			if (fds[i].revents && POLLIN) {
+				int fd = fds[i].fd;
+				char buff[MSG_LEN];
+				int n = recv(fd, buff, MSG_LEN-1, 0);
+
+				if(n <= 0) {
+					printf("Client disconnected\n");
+					remove_client(fd);
+				} else {
+					buff[n] = '\0';
+
+					// if /quit -> close 
+					if(strncmp(buff, "/quit", 5) == 0) {
+						// find client port and ip in order to display which client closed the connection.
+						client_t *cli = find_client(fd);
+
+						if(cli) {
+							 printf("Client %s:%d requested to quit\n",
+								inet_ntoa(cli->addr.sin_addr),
+								ntohs(cli->addr.sin_port));
+						}
+						remove_client(fd);
+					} else {
+						// echo
+						send(fd, buff, n, 0);
+					}
+				}
+			}
+		}
 	}
-	
-	
-			
-close(socket_desc);
-	
+
+	close(server_fd);
 	return 0;
 }
