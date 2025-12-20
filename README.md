@@ -97,9 +97,9 @@ Jalon 3 : Gestion d’accès
 
 Rôles OWNER / TENANT
 
-Code d’accès dynamique\n
-Tentatives limitées\n
-Alarme et alertes\n
-Durée de location\n
-Historique des accès\n
+Code d’accès dynamique
+Tentatives limitées
+Alarme et alertes
+Durée de location
+Historique des accès
 
