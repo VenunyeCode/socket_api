@@ -1,4 +1,4 @@
-Serrure connectée – Programmation API Socket en C
+Serrure connectée : Programmation API Socket en C
 
 ## Présentation générale
 
