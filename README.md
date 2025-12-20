@@ -3,7 +3,7 @@ Serrure connectée : Programmation API Socket en C
 ## Présentation générale
 
 Ce projet a pour objectif la réalisation d’une **application de gestion d’accès** simulant le fonctionnement d’une **serrure connectée**.  
-Il repose sur une architecture **client / serveur TCP IPv4**, développée en langage **C**, et permet de gérer l’accès à un logement entre un **propriétaire** et un **locataire**.
+Il repose sur une architecture **client / serveur TCP IPv4**, développée en langage **C**, et permet de gérer l’accès à un logement entre ¯un **propriétaire** et un **locataire**.
 
 Le serveur représente la serrure, tandis que les clients représentent les utilisateurs.  
 Les échanges se font via des commandes textuelles envoyées sur une connexion TCP.
